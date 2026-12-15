@@ -369,24 +369,38 @@
     window.addEventListener('resize', resize);
     resize();
 
-    const starColors = ['255, 255, 255', '210, 230, 255', '255, 242, 220'];
-    const stars = Array.from({ length: 140 }, () => ({
-      x: Math.random(),
-      y: Math.random() * 0.42,
-      r: Math.random() * 1.6 + 0.4,
-      phase: Math.random() * Math.PI * 2,
-      speed: 0.8 + Math.random() * 2.6,
-      isBright: Math.random() > 0.78,
-      color: starColors[Math.floor(Math.random() * starColors.length)]
-    }));
+    // =========================================================================
+    // РЕАЛИСТИЧНЫЕ ЗВЕЗДЫ (95 шт., медленные вспышки ~2x, сцинтилляция цветов)
+    // =========================================================================
+    // Спектральные классы и атмосферная сцинтилляция (переливы голубоватых, красноватых, золотистых и белых оттенков)
+    const starPalettes = [
+      { base: [165, 205, 255], shift: [255, 195, 185] }, // Бело-голубой гигант с красноватыми бликами атмосферы
+      { base: [255, 185, 165], shift: [185, 215, 255] }, // Красноватый (как Бетельгейзе/Антарес) с синеватым мерцанием
+      { base: [180, 215, 255], shift: [140, 185, 255] }, // Холодный синеватый (как Сириус/Ригель)
+      { base: [255, 225, 180], shift: [255, 175, 155] }, // Теплый янтарно-красноватый (как Арктур/Альдебаран)
+      { base: [245, 248, 255], shift: [190, 215, 255] }  // Чистый жемчужно-белый с легкой синевой
+    ];
 
-    const waterSparkles = Array.from({ length: 110 }, () => ({
-      p: Math.pow(Math.random(), 1.3),
-      spreadFactor: (Math.random() - 0.5) * 2,
-      phase: Math.random() * Math.PI * 2,
-      speed: 2.0 + Math.random() * 4.5,
-      size: 0.8 + Math.random() * 1.8
-    }));
+    const stars = Array.from({ length: 95 }, (_, idx) => {
+      // Распределяем размеры от совсем мелких (0.35) до редких крупных ярких звезд (2.4)
+      const sizeRoll = Math.pow(Math.random(), 2.2);
+      const radius = 0.35 + sizeRoll * 2.05;
+      const isLarge = radius > 1.35;
+      const palette = starPalettes[idx % starPalettes.length];
+
+      return {
+        x: Math.random(),
+        y: Math.random() * 0.42,
+        r: radius,
+        phase: Math.random() * Math.PI * 2,
+        colorPhase: Math.random() * Math.PI * 2,
+        // В ~2 раза медленнее частота мерцания, чем раньше
+        speed: 0.35 + Math.random() * 1.15,
+        colorSpeed: 0.5 + Math.random() * 1.3,
+        isLarge: isLarge,
+        palette: palette
+      };
+    });
 
     const shootingStars = [];
     let nextMeteorTime = 4;
@@ -441,11 +455,8 @@
 
       const cycle = (elapsed % TRACK_DURATION) / TRACK_DURATION;
 
-      // Половина трека (0.0 -> 0.5) — полный путь Луны от левого края до правого (восход -> зенит -> закат)
-      // Вторая половина (0.5 -> 1.0) — полный путь Солнца от левого края до правого (рассвет -> зенит -> закат)
       const isMoon = cycle < 0.5;
       const localPhase = isMoon ? (cycle / 0.5) : ((cycle - 0.5) / 0.5);
-      // Высота по синусоиде: 0 на восходе слева -> 1 в верхней точке неба -> 0 на закате справа
       const elevation = Math.sin(localPhase * Math.PI);
 
       ctx.clearRect(0, 0, width, height);
@@ -454,30 +465,23 @@
       const bounds = drawCoverImage(bgImage);
       const horizonY = bounds ? (bounds.offsetY + bounds.drawH * 0.435) : (height * 0.435);
 
-      // 2. Динамическая световая атмосфера всей сцены (ночь, рассвет, день, золотой закат)
+      // 2. Динамическая световая атмосфера всей сцены
       ctx.save();
       if (isMoon) {
-        // Глубокая лунная ночь, слегка светлеющая в зените Луны и темнеющая на стыке с рассветом
         ctx.fillStyle = `rgba(6, 15, 38, ${0.34 + elevation * 0.16})`;
         ctx.globalCompositeOperation = 'multiply';
         ctx.fillRect(0, 0, width, height);
       } else {
-        // На восходе (localPhase ~ 0) и закате (localPhase ~ 1) — теплые оранжево-розовые сумерки;
-        // В середине пути (localPhase ~ 0.5) — ясный дневной свет
-        const twilightFactor = Math.sin(localPhase * Math.PI * 2); // +1 на восходе, 0 в зените, -1 на закате
-        const lowSun = 1 - elevation; // Максимум у горизонта (восход и закат)
-
-        // Теплый золотисто-оранжевый свет рассвета и заката у горизонта
+        const lowSun = 1 - elevation;
         if (lowSun > 0.05) {
           const warmAlpha = Math.pow(lowSun, 1.3) * 0.42;
           ctx.fillStyle = localPhase < 0.5
-            ? `rgba(255, 145, 70, ${warmAlpha})`   // Рассвет слева
-            : `rgba(255, 105, 55, ${warmAlpha})`;  // Закат справа
+            ? `rgba(255, 145, 70, ${warmAlpha})`
+            : `rgba(255, 105, 55, ${warmAlpha})`;
           ctx.globalCompositeOperation = 'screen';
           ctx.fillRect(0, 0, width, height);
         }
 
-        // Общее дневное освещение когда Солнце высоко над морем
         if (elevation > 0.1) {
           ctx.fillStyle = `rgba(255, 235, 190, ${elevation * 0.24})`;
           ctx.globalCompositeOperation = 'screen';
@@ -486,25 +490,21 @@
       }
       ctx.restore();
 
-      // Траектория светила: от левого края (8% ширины) до правого края (92% ширины) по верхней дуге неба
       const orbRadius = Math.min(width, height) * 0.048;
       const startX = width * 0.08;
       const endX = width * 0.92;
       const currentX = startX + localPhase * (endX - startX);
 
-      // Максимальная высота подъема — почти к самому верху неба (оставляем отступ от верхнего края экрана)
       const topMargin = orbRadius * 2.2 + 16;
       const maxLift = Math.max(height * 0.22, horizonY - topMargin);
-      // Светило выплывает из-за линии моря слева (horizonY + orbRadius) и уходит в море справа
       const currentY = horizonY + orbRadius * 1.05 - elevation * (maxLift + orbRadius * 1.05);
 
-      // 3. Небо: звезды и движение светила по дуге слева направо (обрезаем по линии горизонта)
+      // 3. Небо: звезды, метеоры и движение светила по дуге слева направо
       ctx.save();
       ctx.beginPath();
       ctx.rect(0, 0, width, horizonY);
       ctx.clip();
 
-      // Звезды горят всю ночь при Луне и плавно гаснут на рассвете / загораются на закате Солнца
       const starVisibility = isMoon
         ? Math.min(1, 0.35 + elevation * 0.85)
         : Math.pow(Math.max(0, 1 - elevation * 1.45), 1.8) * 0.75;
@@ -513,25 +513,39 @@
         ctx.save();
         ctx.globalCompositeOperation = 'screen';
         stars.forEach(s => {
+          // Медленная плавная вспышка яркости
           const rawWave = Math.sin(waveTime * s.speed + s.phase);
-          const sparkle = Math.pow(0.5 + 0.5 * rawWave, 1.8);
-          const alpha = starVisibility * (0.15 + 0.85 * sparkle);
+          const sparkle = Math.pow(0.5 + 0.5 * rawWave, 2.2);
+          const alpha = starVisibility * (0.12 + 0.88 * sparkle);
           const sx = s.x * width;
           const sy = s.y * height;
 
-          if (s.isBright && sparkle > 0.55) {
-            const haloR = s.r * (3.2 + sparkle * 2.5);
+          // Плавный цветовой перелив (сцинтилляция между базовым и смещенным оттенком)
+          const colorMix = 0.5 + 0.5 * Math.sin(waveTime * s.colorSpeed + s.colorPhase);
+          const rCol = Math.round(s.palette.base[0] + (s.palette.shift[0] - s.palette.base[0]) * colorMix);
+          const gCol = Math.round(s.palette.base[1] + (s.palette.shift[1] - s.palette.base[1]) * colorMix);
+          const bCol = Math.round(s.palette.base[2] + (s.palette.shift[2] - s.palette.base[2]) * colorMix);
+          const rgbStr = `${rCol}, ${gCol}, ${bCol}`;
+
+          // Мягкое цветное ореольное свечение на пике медленной вспышки
+          if (sparkle > 0.45 && (s.isLarge || s.r > 0.9)) {
+            const haloR = s.r * (2.8 + sparkle * 2.8);
             const starGlow = ctx.createRadialGradient(sx, sy, 0, sx, sy, haloR);
-            starGlow.addColorStop(0, `rgba(${s.color}, ${alpha * 0.85})`);
-            starGlow.addColorStop(1, `rgba(${s.color}, 0)`);
+            starGlow.addColorStop(0, `rgba(${rgbStr}, ${alpha * 0.8})`);
+            starGlow.addColorStop(0.5, `rgba(${rgbStr}, ${alpha * 0.25})`);
+            starGlow.addColorStop(1, `rgba(${rgbStr}, 0)`);
             ctx.fillStyle = starGlow;
             ctx.beginPath();
             ctx.arc(sx, sy, haloR, 0, Math.PI * 2);
             ctx.fill();
+          }
 
-            const rayLen = s.r * (3.5 + sparkle * 4.5);
-            ctx.strokeStyle = `rgba(${s.color}, ${alpha * 0.75})`;
-            ctx.lineWidth = 0.8;
+          // Тонкие дифракционные лучики только у крупных звезд при сильной вспышке
+          if (s.isLarge && sparkle > 0.62) {
+            const rayIntensity = (sparkle - 0.62) / 0.38;
+            const rayLen = s.r * (2.5 + rayIntensity * 4.2);
+            ctx.strokeStyle = `rgba(${rgbStr}, ${alpha * 0.65 * rayIntensity})`;
+            ctx.lineWidth = 0.75;
             ctx.beginPath();
             ctx.moveTo(sx - rayLen, sy);
             ctx.lineTo(sx + rayLen, sy);
@@ -540,12 +554,21 @@
             ctx.stroke();
           }
 
-          ctx.fillStyle = `rgba(${s.color}, ${alpha})`;
+          // Яркое ядро звезды (в самом центре чуть белее для реалистичного динамического диапазона)
+          ctx.fillStyle = `rgba(${rgbStr}, ${alpha})`;
           ctx.beginPath();
-          ctx.arc(sx, sy, s.r * (0.8 + sparkle * 0.35), 0, Math.PI * 2);
+          ctx.arc(sx, sy, s.r * (0.75 + sparkle * 0.4), 0, Math.PI * 2);
           ctx.fill();
+
+          if (sparkle > 0.5) {
+            ctx.fillStyle = `rgba(255, 255, 255, ${alpha * 0.65 * (sparkle - 0.5) * 2})`;
+            ctx.beginPath();
+            ctx.arc(sx, sy, s.r * 0.45, 0, Math.PI * 2);
+            ctx.fill();
+          }
         });
 
+        // Метеориты (оставлены без изменений)
         if (isMoon && elevation > 0.25) {
           nextMeteorTime -= dt;
           if (nextMeteorTime <= 0) {
@@ -581,7 +604,7 @@
         ctx.restore();
       }
 
-      // Многослойное свечение Луны или Солнца (учитывает восход слева и закат справа)
+      // Многослойное свечение Луны или Солнца
       const horizonWarmth = Math.max(0, 1 - elevation * 2.4);
 
       ctx.save();
@@ -606,7 +629,6 @@
         ctx.arc(currentX, currentY, orbRadius * 2.4, 0, Math.PI * 2);
         ctx.fill();
       } else {
-        // Широкое закатное / рассветное зарево Солнца
         const wideSun = ctx.createRadialGradient(currentX, currentY, orbRadius * 0.8, currentX, currentY, orbRadius * 11.0);
         wideSun.addColorStop(0, horizonWarmth > 0.25 ? 'rgba(255, 155, 70, 0.45)' : 'rgba(255, 225, 150, 0.32)');
         wideSun.addColorStop(0.4, horizonWarmth > 0.25 ? 'rgba(255, 95, 45, 0.18)' : 'rgba(255, 190, 110, 0.1)');
@@ -632,7 +654,6 @@
         const drawSize = orbRadius * 2.15;
         ctx.drawImage(moonCanvas, currentX - drawSize / 2, currentY - drawSize / 2, drawSize, drawSize);
 
-        // Янтарно-золотистый оттенок на восходе и закате Луны у горизонта
         if (horizonWarmth > 0) {
           ctx.save();
           ctx.globalCompositeOperation = 'multiply';
@@ -643,7 +664,6 @@
           ctx.restore();
         }
       } else {
-        // Диск Солнца: оранжево-золотой на восходе/закате, ослепительно светлый в зените
         const sunDiscGrad = ctx.createRadialGradient(currentX, currentY, 0, currentX, currentY, orbRadius);
         if (horizonWarmth > 0.35) {
           sunDiscGrad.addColorStop(0, '#fff2c2');
@@ -661,7 +681,7 @@
       }
       ctx.restore();
 
-      // 4. Лунная / солнечная дорожка на воде (следует за светилом слева направо по всему морю)
+      // 4. Лунная / солнечная дорожка на воде
       ctx.save();
       ctx.beginPath();
       ctx.rect(0, horizonY, width, height - horizonY);
@@ -669,7 +689,6 @@
       ctx.globalCompositeOperation = 'screen';
 
       const waterHeight = height - horizonY;
-      // Видимость дорожки плавно появляется при выходе диска из воды и тает при уходе за горизонт
       const pathVisibility = Math.min(1, elevation * 3.5);
 
       if (pathVisibility > 0.01) {
@@ -733,26 +752,6 @@
             ctx.stroke();
           }
         }
-
-        waterSparkles.forEach(sp => {
-          const y = horizonY + sp.p * waterHeight * 0.82;
-          const coneWidth = (16 + Math.pow(sp.p, 1.15) * 190) * (0.4 + elevation * 0.7);
-          const drift = Math.sin(waveTime * 0.9 + sp.phase) * (5 + sp.p * 15);
-          const sx = currentX + sp.spreadFactor * coneWidth * 0.5 + drift;
-
-          const twinkle = Math.pow(0.5 + 0.5 * Math.sin(waveTime * sp.speed + sp.phase), 3.0);
-          const alpha = twinkle * (1 - sp.p * 0.7) * 0.78 * pathVisibility;
-
-          if (alpha > 0.03) {
-            const spColor = isMoon
-              ? (horizonWarmth > 0.25 ? '255, 235, 205' : '230, 245, 255')
-              : (horizonWarmth > 0.3 ? '255, 195, 115' : '255, 230, 155');
-            ctx.fillStyle = `rgba(${spColor}, ${alpha})`;
-            ctx.beginPath();
-            ctx.ellipse(sx, y, sp.size * (1.8 + sp.p * 2.2), sp.size * 0.45, 0, 0, Math.PI * 2);
-            ctx.fill();
-          }
-        });
       }
 
       ctx.restore();
