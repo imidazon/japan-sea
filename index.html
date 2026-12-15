@@ -197,6 +197,16 @@
       else toggleMusic();
     });
 
+    // Плавная интерполяция RGB-цвета
+    function mixRGB(c1, c2, t) {
+      const k = Math.max(0, Math.min(1, t));
+      return [
+        Math.round(c1[0] + (c2[0] - c1[0]) * k),
+        Math.round(c1[1] + (c2[1] - c1[1]) * k),
+        Math.round(c1[2] + (c2[2] - c1[2]) * k)
+      ];
+    }
+
     // =========================================================================
     // ФОТОРЕАЛИСТИЧНАЯ ЛУНА
     // =========================================================================
@@ -370,23 +380,26 @@
     resize();
 
     // =========================================================================
-    // РЕАЛИСТИЧНЫЕ ЗВЕЗДЫ (95 шт., медленные вспышки ~2x, сцинтилляция цветов)
+    // РЕАЛИСТИЧНЫЕ ЗВЕЗДЫ
     // =========================================================================
-    // Спектральные классы и атмосферная сцинтилляция (переливы голубоватых, красноватых, золотистых и белых оттенков)
     const starPalettes = [
-      { base: [165, 205, 255], shift: [255, 195, 185] }, // Бело-голубой гигант с красноватыми бликами атмосферы
-      { base: [255, 185, 165], shift: [185, 215, 255] }, // Красноватый (как Бетельгейзе/Антарес) с синеватым мерцанием
-      { base: [180, 215, 255], shift: [140, 185, 255] }, // Холодный синеватый (как Сириус/Ригель)
-      { base: [255, 225, 180], shift: [255, 175, 155] }, // Теплый янтарно-красноватый (как Арктур/Альдебаран)
-      { base: [245, 248, 255], shift: [190, 215, 255] }  // Чистый жемчужно-белый с легкой синевой
+      { base: [145, 195, 255], shift: [185, 245, 215] },
+      { base: [255, 165, 150], shift: [165, 205, 255] },
+      { base: [175, 245, 205], shift: [155, 200, 255] },
+      { base: [255, 180, 160], shift: [190, 245, 210] },
+      { base: [155, 205, 255], shift: [255, 185, 170] },
+      { base: [240, 246, 255], shift: [180, 240, 215] }
     ];
 
     const stars = Array.from({ length: 95 }, (_, idx) => {
-      // Распределяем размеры от совсем мелких (0.35) до редких крупных ярких звезд (2.4)
       const sizeRoll = Math.pow(Math.random(), 2.2);
-      const radius = 0.35 + sizeRoll * 2.05;
-      const isLarge = radius > 1.35;
+      const radius = 0.35 + sizeRoll * 1.33;
+      const isLarge = radius > 1.05;
       const palette = starPalettes[idx % starPalettes.length];
+
+      const speedCurve = Math.pow(Math.random(), 1.3);
+      const speed = 0.18 + speedCurve * 0.72;
+      const colorSpeed = 0.25 + Math.random() * 0.75;
 
       return {
         x: Math.random(),
@@ -394,9 +407,8 @@
         r: radius,
         phase: Math.random() * Math.PI * 2,
         colorPhase: Math.random() * Math.PI * 2,
-        // В ~2 раза медленнее частота мерцания, чем раньше
-        speed: 0.35 + Math.random() * 1.15,
-        colorSpeed: 0.5 + Math.random() * 1.3,
+        speed: speed,
+        colorSpeed: colorSpeed,
         isLarge: isLarge,
         palette: palette
       };
@@ -459,6 +471,9 @@
       const localPhase = isMoon ? (cycle / 0.5) : ((cycle - 0.5) / 0.5);
       const elevation = Math.sin(localPhase * Math.PI);
 
+      // Плавная кривая высоты для цветовых переходов Солнца (без резких порогов)
+      const smoothSunArc = Math.pow(elevation, 0.75);
+
       ctx.clearRect(0, 0, width, height);
 
       // 1. Исходная картинка берега
@@ -472,21 +487,17 @@
         ctx.globalCompositeOperation = 'multiply';
         ctx.fillRect(0, 0, width, height);
       } else {
-        const lowSun = 1 - elevation;
-        if (lowSun > 0.05) {
-          const warmAlpha = Math.pow(lowSun, 1.3) * 0.42;
-          ctx.fillStyle = localPhase < 0.5
-            ? `rgba(255, 145, 70, ${warmAlpha})`
-            : `rgba(255, 105, 55, ${warmAlpha})`;
-          ctx.globalCompositeOperation = 'screen';
-          ctx.fillRect(0, 0, width, height);
-        }
+        // Плавный переход от утреннего (255, 145, 70) к вечернему (255, 105, 55) по всей дуге неба
+        const horizonTintRGB = mixRGB([255, 145, 70], [255, 105, 55], localPhase);
+        // Плавное смешивание цвета зари у горизонта с ясным дневным светом в зените
+        const sceneRGB = mixRGB(horizonTintRGB, [255, 235, 190], smoothSunArc);
+        // Мягкое появление и затухание освещения при входе и выходе Солнца из-за горизонта
+        const sceneVisibility = Math.sin(localPhase * Math.PI);
+        const sceneAlpha = 0.18 + Math.pow(sceneVisibility, 0.65) * 0.22;
 
-        if (elevation > 0.1) {
-          ctx.fillStyle = `rgba(255, 235, 190, ${elevation * 0.24})`;
-          ctx.globalCompositeOperation = 'screen';
-          ctx.fillRect(0, 0, width, height);
-        }
+        ctx.fillStyle = `rgba(${sceneRGB[0]}, ${sceneRGB[1]}, ${sceneRGB[2]}, ${sceneAlpha})`;
+        ctx.globalCompositeOperation = 'screen';
+        ctx.fillRect(0, 0, width, height);
       }
       ctx.restore();
 
@@ -507,32 +518,29 @@
 
       const starVisibility = isMoon
         ? Math.min(1, 0.35 + elevation * 0.85)
-        : Math.pow(Math.max(0, 1 - elevation * 1.45), 1.8) * 0.75;
+        : Math.pow(Math.max(0, 1 - elevation * 1.35), 2.0) * 0.75;
 
       if (starVisibility > 0.01) {
         ctx.save();
         ctx.globalCompositeOperation = 'screen';
         stars.forEach(s => {
-          // Медленная плавная вспышка яркости
           const rawWave = Math.sin(waveTime * s.speed + s.phase);
           const sparkle = Math.pow(0.5 + 0.5 * rawWave, 2.2);
           const alpha = starVisibility * (0.12 + 0.88 * sparkle);
           const sx = s.x * width;
           const sy = s.y * height;
 
-          // Плавный цветовой перелив (сцинтилляция между базовым и смещенным оттенком)
           const colorMix = 0.5 + 0.5 * Math.sin(waveTime * s.colorSpeed + s.colorPhase);
           const rCol = Math.round(s.palette.base[0] + (s.palette.shift[0] - s.palette.base[0]) * colorMix);
           const gCol = Math.round(s.palette.base[1] + (s.palette.shift[1] - s.palette.base[1]) * colorMix);
           const bCol = Math.round(s.palette.base[2] + (s.palette.shift[2] - s.palette.base[2]) * colorMix);
           const rgbStr = `${rCol}, ${gCol}, ${bCol}`;
 
-          // Мягкое цветное ореольное свечение на пике медленной вспышки
-          if (sparkle > 0.45 && (s.isLarge || s.r > 0.9)) {
-            const haloR = s.r * (2.8 + sparkle * 2.8);
+          if (sparkle > 0.42 && (s.isLarge || s.r > 0.72)) {
+            const haloR = s.r * (2.6 + sparkle * 2.5);
             const starGlow = ctx.createRadialGradient(sx, sy, 0, sx, sy, haloR);
-            starGlow.addColorStop(0, `rgba(${rgbStr}, ${alpha * 0.8})`);
-            starGlow.addColorStop(0.5, `rgba(${rgbStr}, ${alpha * 0.25})`);
+            starGlow.addColorStop(0, `rgba(${rgbStr}, ${alpha * 0.85})`);
+            starGlow.addColorStop(0.5, `rgba(${rgbStr}, ${alpha * 0.28})`);
             starGlow.addColorStop(1, `rgba(${rgbStr}, 0)`);
             ctx.fillStyle = starGlow;
             ctx.beginPath();
@@ -540,12 +548,11 @@
             ctx.fill();
           }
 
-          // Тонкие дифракционные лучики только у крупных звезд при сильной вспышке
           if (s.isLarge && sparkle > 0.62) {
             const rayIntensity = (sparkle - 0.62) / 0.38;
-            const rayLen = s.r * (2.5 + rayIntensity * 4.2);
-            ctx.strokeStyle = `rgba(${rgbStr}, ${alpha * 0.65 * rayIntensity})`;
-            ctx.lineWidth = 0.75;
+            const rayLen = s.r * (2.2 + rayIntensity * 3.4);
+            ctx.strokeStyle = `rgba(${rgbStr}, ${alpha * 0.62 * rayIntensity})`;
+            ctx.lineWidth = 0.65;
             ctx.beginPath();
             ctx.moveTo(sx - rayLen, sy);
             ctx.lineTo(sx + rayLen, sy);
@@ -554,21 +561,19 @@
             ctx.stroke();
           }
 
-          // Яркое ядро звезды (в самом центре чуть белее для реалистичного динамического диапазона)
           ctx.fillStyle = `rgba(${rgbStr}, ${alpha})`;
           ctx.beginPath();
-          ctx.arc(sx, sy, s.r * (0.75 + sparkle * 0.4), 0, Math.PI * 2);
+          ctx.arc(sx, sy, s.r * (0.75 + sparkle * 0.38), 0, Math.PI * 2);
           ctx.fill();
 
-          if (sparkle > 0.5) {
-            ctx.fillStyle = `rgba(255, 255, 255, ${alpha * 0.65 * (sparkle - 0.5) * 2})`;
+          if (sparkle > 0.52) {
+            ctx.fillStyle = `rgba(255, 255, 255, ${alpha * 0.55 * (sparkle - 0.52) * 2})`;
             ctx.beginPath();
-            ctx.arc(sx, sy, s.r * 0.45, 0, Math.PI * 2);
+            ctx.arc(sx, sy, s.r * 0.4, 0, Math.PI * 2);
             ctx.fill();
           }
         });
 
-        // Метеориты (оставлены без изменений)
         if (isMoon && elevation > 0.25) {
           nextMeteorTime -= dt;
           if (nextMeteorTime <= 0) {
@@ -604,7 +609,19 @@
         ctx.restore();
       }
 
-      // Многослойное свечение Луны или Солнца
+      // Непрерывные плавные цветовые градиенты для свечения и диска Солнца
+      const sunWideInnerRGB = mixRGB([255, 145, 65], [255, 225, 150], smoothSunArc);
+      const sunWideOuterRGB = mixRGB([255, 85, 40],  [255, 190, 110], smoothSunArc);
+      const sunWideInnerA   = 0.46 - smoothSunArc * 0.14;
+      const sunWideOuterA   = 0.18 - smoothSunArc * 0.08;
+
+      const sunMidRGB       = mixRGB([255, 120, 50], [255, 185, 95],  smoothSunArc);
+      const sunMidA         = 0.52 - smoothSunArc * 0.10;
+
+      const sunCoreRGB      = mixRGB([255, 238, 185], [255, 255, 255], smoothSunArc);
+      const sunRimMidRGB    = mixRGB([255, 180, 95],  [255, 248, 220], smoothSunArc);
+      const sunRimEdgeRGB   = mixRGB([255, 125, 55],  [255, 228, 158], smoothSunArc);
+
       const horizonWarmth = Math.max(0, 1 - elevation * 2.4);
 
       ctx.save();
@@ -629,18 +646,20 @@
         ctx.arc(currentX, currentY, orbRadius * 2.4, 0, Math.PI * 2);
         ctx.fill();
       } else {
+        // Широкое плавно меняющееся зарево Солнца
         const wideSun = ctx.createRadialGradient(currentX, currentY, orbRadius * 0.8, currentX, currentY, orbRadius * 11.0);
-        wideSun.addColorStop(0, horizonWarmth > 0.25 ? 'rgba(255, 155, 70, 0.45)' : 'rgba(255, 225, 150, 0.32)');
-        wideSun.addColorStop(0.4, horizonWarmth > 0.25 ? 'rgba(255, 95, 45, 0.18)' : 'rgba(255, 190, 110, 0.1)');
+        wideSun.addColorStop(0, `rgba(${sunWideInnerRGB[0]}, ${sunWideInnerRGB[1]}, ${sunWideInnerRGB[2]}, ${sunWideInnerA.toFixed(3)})`);
+        wideSun.addColorStop(0.4, `rgba(${sunWideOuterRGB[0]}, ${sunWideOuterRGB[1]}, ${sunWideOuterRGB[2]}, ${sunWideOuterA.toFixed(3)})`);
         wideSun.addColorStop(1, 'rgba(255, 80, 30, 0)');
         ctx.fillStyle = wideSun;
         ctx.beginPath();
         ctx.arc(currentX, currentY, orbRadius * 11.0, 0, Math.PI * 2);
         ctx.fill();
 
+        // Внутренняя корона Солнца
         const sunGlow = ctx.createRadialGradient(currentX, currentY, orbRadius * 0.7, currentX, currentY, orbRadius * 5.2);
         sunGlow.addColorStop(0, 'rgba(255, 245, 195, 0.95)');
-        sunGlow.addColorStop(0.35, horizonWarmth > 0.25 ? 'rgba(255, 130, 55, 0.5)' : 'rgba(255, 180, 90, 0.42)');
+        sunGlow.addColorStop(0.35, `rgba(${sunMidRGB[0]}, ${sunMidRGB[1]}, ${sunMidRGB[2]}, ${sunMidA.toFixed(3)})`);
         sunGlow.addColorStop(1, 'rgba(255, 100, 50, 0)');
         ctx.fillStyle = sunGlow;
         ctx.beginPath();
@@ -664,16 +683,11 @@
           ctx.restore();
         }
       } else {
+        // Плавная эволюция цвета солнечного диска от глубокого заката/рассвета до ослепительного зенита
         const sunDiscGrad = ctx.createRadialGradient(currentX, currentY, 0, currentX, currentY, orbRadius);
-        if (horizonWarmth > 0.35) {
-          sunDiscGrad.addColorStop(0, '#fff2c2');
-          sunDiscGrad.addColorStop(0.75, '#ffbe6b');
-          sunDiscGrad.addColorStop(1, '#ff8c42');
-        } else {
-          sunDiscGrad.addColorStop(0, '#ffffff');
-          sunDiscGrad.addColorStop(0.8, '#fff8dc');
-          sunDiscGrad.addColorStop(1, '#ffe49e');
-        }
+        sunDiscGrad.addColorStop(0, `rgb(${sunCoreRGB[0]}, ${sunCoreRGB[1]}, ${sunCoreRGB[2]})`);
+        sunDiscGrad.addColorStop(0.76, `rgb(${sunRimMidRGB[0]}, ${sunRimMidRGB[1]}, ${sunRimMidRGB[2]})`);
+        sunDiscGrad.addColorStop(1, `rgb(${sunRimEdgeRGB[0]}, ${sunRimEdgeRGB[1]}, ${sunRimEdgeRGB[2]})`);
         ctx.fillStyle = sunDiscGrad;
         ctx.beginPath();
         ctx.arc(currentX, currentY, orbRadius, 0, Math.PI * 2);
@@ -691,6 +705,11 @@
       const waterHeight = height - horizonY;
       const pathVisibility = Math.min(1, elevation * 3.5);
 
+      // Плавные цвета для солнечной дорожки на волнах
+      const waterSunRefRGB  = mixRGB([255, 155, 80],  [255, 215, 130], smoothSunArc);
+      const waterSunRefA    = (0.42 - smoothSunArc * 0.04) * pathVisibility;
+      const waterSunWaveRGB = mixRGB([255, 165, 85],  [255, 215, 130], smoothSunArc);
+
       if (pathVisibility > 0.01) {
         const reflectionGrad = ctx.createRadialGradient(
           currentX, horizonY + waterHeight * 0.05, 8,
@@ -703,10 +722,8 @@
           reflectionGrad.addColorStop(0.5, `rgba(120, 165, 230, ${0.11 * pathVisibility})`);
           reflectionGrad.addColorStop(1, 'rgba(60, 100, 170, 0)');
         } else {
-          reflectionGrad.addColorStop(0, horizonWarmth > 0.3
-            ? `rgba(255, 165, 85, ${0.42 * pathVisibility})`
-            : `rgba(255, 215, 130, ${0.38 * pathVisibility})`);
-          reflectionGrad.addColorStop(0.5, `rgba(255, 130, 55, ${0.16 * pathVisibility})`);
+          reflectionGrad.addColorStop(0, `rgba(${waterSunRefRGB[0]}, ${waterSunRefRGB[1]}, ${waterSunRefRGB[2]}, ${waterSunRefA.toFixed(3)})`);
+          reflectionGrad.addColorStop(0.5, `rgba(255, 130, 55, ${(0.16 * pathVisibility).toFixed(3)})`);
           reflectionGrad.addColorStop(1, 'rgba(200, 80, 30, 0)');
         }
         ctx.fillStyle = reflectionGrad;
@@ -738,7 +755,7 @@
               lineGrad.addColorStop(0.5, `rgba(${c}, ${alpha})`);
               lineGrad.addColorStop(1, `rgba(${c}, 0)`);
             } else {
-              const c = horizonWarmth > 0.3 ? '255, 175, 95' : '255, 215, 130';
+              const c = `${waterSunWaveRGB[0]}, ${waterSunWaveRGB[1]}, ${waterSunWaveRGB[2]}`;
               lineGrad.addColorStop(0, `rgba(${c}, 0)`);
               lineGrad.addColorStop(0.5, `rgba(${c}, ${alpha * 1.2})`);
               lineGrad.addColorStop(1, `rgba(${c}, 0)`);
