@@ -8,7 +8,6 @@
     * { margin: 0; padding: 0; box-sizing: border-box; }
     body, html { width: 100%; height: 100%; overflow: hidden; background: #03050c; }
     
-    /* Плавное движение камеры (эффект живого видео) */
     .video-frame {
       position: fixed;
       top: 0; left: 0;
@@ -25,7 +24,40 @@
 
     canvas { display: block; width: 100%; height: 100%; }
 
-    /* Панель управления звуком */
+    .sound-overlay {
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      z-index: 20;
+      background: rgba(8, 14, 28, 0.55);
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      color: #f4f8ff;
+      font-family: sans-serif;
+      font-size: 15px;
+      letter-spacing: 0.6px;
+      padding: 14px 28px;
+      border-radius: 30px;
+      cursor: pointer;
+      pointer-events: auto;
+      transition: opacity 0.8s ease, transform 0.3s ease;
+      animation: pulseHint 2.6s ease-in-out infinite;
+    }
+    .sound-overlay:hover {
+      background: rgba(20, 32, 60, 0.75);
+      transform: translate(-50%, -50%) scale(1.04);
+    }
+    .sound-overlay.hidden {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    @keyframes pulseHint {
+      0%, 100% { box-shadow: 0 0 15px rgba(180, 210, 255, 0.15); }
+      50%      { box-shadow: 0 0 28px rgba(180, 210, 255, 0.4); }
+    }
+
     .controls {
       position: fixed;
       bottom: 24px;
@@ -48,7 +80,6 @@
     }
     .controls:hover { background: rgba(20, 30, 55, 0.85); }
 
-    /* Тонкая полоса прогресса трека (4:12) в самом низу экрана */
     .progress-bar {
       position: fixed;
       bottom: 0;
@@ -67,29 +98,50 @@
     <canvas id="scene"></canvas>
   </div>
 
-  <div class="controls" id="musicBtn">🔇 Включить мелодию (4:12)</div>
+  <div class="sound-overlay" id="soundOverlay">✨ Нажмите в любое место, чтобы включить звук моря и мелодию</div>
+  <div class="controls" id="musicBtn">🔇 Звук выкл.</div>
   <div class="progress-bar" id="progressBar"></div>
-  <audio id="bgMusic" src="music.mp3" loop></audio>
+  <audio id="bgMusic" src="music.mp3" loop autoplay preload="auto"></audio>
 
   <script>
     const canvas = document.getElementById('scene');
     const ctx = canvas.getContext('2d');
     const music = document.getElementById('bgMusic');
     const musicBtn = document.getElementById('musicBtn');
+    const soundOverlay = document.getElementById('soundOverlay');
     const progressBar = document.getElementById('progressBar');
 
     const bgImage = new Image();
     bgImage.src = 'art.png';
 
-    const TRACK_DURATION = 252; // 4 минуты 12 секунд = 252 секунды
+    const TRACK_DURATION = 252;
     let isPlaying = false;
+
+    function fadeInAudio() {
+      music.volume = 0;
+      const fade = setInterval(() => {
+        if (music.volume < 0.95) {
+          music.volume = Math.min(1, music.volume + 0.05);
+        } else {
+          music.volume = 1;
+          clearInterval(fade);
+        }
+      }, 80);
+    }
+
+    function startMusic() {
+      if (isPlaying) return;
+      music.play().then(() => {
+        isPlaying = true;
+        fadeInAudio();
+        musicBtn.textContent = '🔊 Играет • 4:12';
+        soundOverlay.classList.add('hidden');
+      }).catch(() => {});
+    }
 
     function toggleMusic() {
       if (!isPlaying) {
-        music.play().then(() => {
-          isPlaying = true;
-          musicBtn.textContent = '🔊 Играет • 4:12';
-        }).catch(() => {});
+        startMusic();
       } else {
         music.pause();
         isPlaying = false;
@@ -97,14 +149,114 @@
       }
     }
 
+    window.addEventListener('DOMContentLoaded', startMusic);
+    window.addEventListener('load', startMusic);
+
+    ['click', 'touchstart', 'keydown'].forEach(evt => {
+      window.addEventListener(evt, () => {
+        if (!isPlaying) startMusic();
+      }, { once: true });
+    });
+
     musicBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       toggleMusic();
     });
 
-    window.addEventListener('click', () => {
-      if (!isPlaying) toggleMusic();
-    }, { once: true });
+    const moonCanvas = document.createElement('canvas');
+    const moonSize = 512;
+    moonCanvas.width = moonSize;
+    moonCanvas.height = moonSize;
+    const mCtx = moonCanvas.getContext('2d');
+
+    function buildRealisticMoon() {
+      const cx = moonSize / 2;
+      const cy = moonSize / 2;
+      const r = moonSize * 0.46;
+
+      mCtx.clearRect(0, 0, moonSize, moonSize);
+      mCtx.save();
+      mCtx.beginPath();
+      mCtx.arc(cx, cy, r, 0, Math.PI * 2);
+      mCtx.clip();
+
+      const baseGrad = mCtx.createRadialGradient(cx - r * 0.25, cy - r * 0.25, r * 0.1, cx, cy, r);
+      baseGrad.addColorStop(0, '#fcfdff');
+      baseGrad.addColorStop(0.55, '#e8eef5');
+      baseGrad.addColorStop(0.88, '#c5d0de');
+      baseGrad.addColorStop(1, '#8d9cb0');
+      mCtx.fillStyle = baseGrad;
+      mCtx.fillRect(0, 0, moonSize, moonSize);
+
+      const maria = [
+        { x: -0.22, y: -0.18, rx: 0.34, ry: 0.26, rot: -0.3, a: 0.24 },
+        { x: 0.12,  y: -0.22, rx: 0.22, ry: 0.18, rot: 0.2,  a: 0.22 },
+        { x: 0.26,  y: -0.02, rx: 0.19, ry: 0.15, rot: 0.4,  a: 0.25 },
+        { x: 0.32,  y: 0.16,  rx: 0.16, ry: 0.12, rot: -0.2, a: 0.20 },
+        { x: -0.08, y: 0.14,  rx: 0.20, ry: 0.14, rot: 0.1,  a: 0.18 },
+        { x: 0.04,  y: -0.38, rx: 0.18, ry: 0.09, rot: 0.0,  a: 0.19 }
+      ];
+
+      maria.forEach(m => {
+        mCtx.save();
+        mCtx.translate(cx + m.x * r, cy + m.y * r);
+        mCtx.rotate(m.rot);
+        const g = mCtx.createRadialGradient(0, 0, r * 0.02, 0, 0, m.rx * r);
+        g.addColorStop(0, `rgba(95, 108, 128, ${m.a})`);
+        g.addColorStop(0.7, `rgba(110, 122, 142, ${m.a * 0.75})`);
+        g.addColorStop(1, 'rgba(110, 122, 142, 0)');
+        mCtx.fillStyle = g;
+        mCtx.beginPath();
+        mCtx.ellipse(0, 0, m.rx * r, m.ry * r, 0, 0, Math.PI * 2);
+        mCtx.fill();
+        mCtx.restore();
+      });
+
+      let seed = 42;
+      function rand() {
+        seed = (seed * 16807) % 2147483647;
+        return (seed - 1) / 2147483646;
+      }
+
+      for (let i = 0; i < 85; i++) {
+        const angle = rand() * Math.PI * 2;
+        const dist = Math.sqrt(rand()) * r * 0.92;
+        const x = cx + Math.cos(angle) * dist;
+        const y = cy + Math.sin(angle) * dist;
+        const cr = (rand() * 0.045 + 0.008) * r;
+
+        mCtx.fillStyle = `rgba(80, 92, 112, ${0.12 + rand() * 0.15})`;
+        mCtx.beginPath();
+        mCtx.arc(x, y, cr, 0, Math.PI * 2);
+        mCtx.fill();
+
+        mCtx.strokeStyle = `rgba(255, 255, 255, ${0.18 + rand() * 0.2})`;
+        mCtx.lineWidth = Math.max(0.8, cr * 0.22);
+        mCtx.beginPath();
+        mCtx.arc(x + cr * 0.15, y + cr * 0.15, cr * 0.95, 0, Math.PI * 2);
+        mCtx.stroke();
+      }
+
+      const tychoX = cx - r * 0.08;
+      const tychoY = cy + r * 0.56;
+      const tychoGrad = mCtx.createRadialGradient(tychoX, tychoY, 1, tychoX, tychoY, r * 0.35);
+      tychoGrad.addColorStop(0, 'rgba(255, 255, 255, 0.55)');
+      tychoGrad.addColorStop(0.2, 'rgba(240, 246, 255, 0.2)');
+      tychoGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+      mCtx.fillStyle = tychoGrad;
+      mCtx.beginPath();
+      mCtx.arc(tychoX, tychoY, r * 0.35, 0, Math.PI * 2);
+      mCtx.fill();
+
+      const limbShadow = mCtx.createRadialGradient(cx, cy, r * 0.78, cx, cy, r);
+      limbShadow.addColorStop(0, 'rgba(10, 18, 35, 0)');
+      limbShadow.addColorStop(1, 'rgba(10, 18, 35, 0.38)');
+      mCtx.fillStyle = limbShadow;
+      mCtx.fillRect(0, 0, moonSize, moonSize);
+
+      mCtx.restore();
+    }
+    buildRealisticMoon();
 
     let width, height;
     function resize() {
@@ -114,12 +266,32 @@
     window.addEventListener('resize', resize);
     resize();
 
-    const stars = Array.from({ length: 75 }, () => ({
+    // Звезды с разной скоростью мерцания, размером и оттенками (холодные голубые, белые и теплые)
+    const starColors = ['255, 255, 255', '210, 230, 255', '255, 242, 220'];
+    const stars = Array.from({ length: 140 }, () => ({
       x: Math.random(),
-      y: Math.random() * 0.38,
-      r: Math.random() * 1.4 + 0.4,
-      phase: Math.random() * Math.PI * 2
+      y: Math.random() * 0.42, // Распределены по всему небу до самой линии горизонта
+      r: Math.random() * 1.6 + 0.4,
+      phase: Math.random() * Math.PI * 2,
+      speed: 0.8 + Math.random() * 2.6,
+      isBright: Math.random() > 0.78, // 22% звезд — яркие с лучиками при вспышке
+      color: starColors[Math.floor(Math.random() * starColors.length)]
     }));
+
+    // Падающие звезды (редкие метеоры во время восхода Луны)
+    const shootingStars = [];
+    let nextMeteorTime = 4;
+
+    function spawnShootingStar() {
+      shootingStars.push({
+        x: Math.random() * 0.75 + 0.1,
+        y: Math.random() * 0.18 + 0.03,
+        vx: (Math.random() * 0.18 + 0.14) * (Math.random() > 0.5 ? 1 : -1),
+        vy: Math.random() * 0.08 + 0.06,
+        life: 0,
+        maxLife: 0.75 + Math.random() * 0.45
+      });
+    }
 
     let lastTime = performance.now();
     let elapsed = 0;
@@ -151,7 +323,6 @@
       lastTime = now;
       waveTime += dt * 2.2;
 
-      // Синхронизируем цикл с музыкой (если играет) или внутренним таймером на 252 сек
       if (isPlaying && !music.paused && music.duration) {
         elapsed = music.currentTime;
         progressBar.style.width = `${(music.currentTime / music.duration) * 100}%`;
@@ -159,25 +330,20 @@
         elapsed = (elapsed + dt) % TRACK_DURATION;
       }
 
-      // Нормализованный прогресс от 0 до 1 за 4 минуты 12 секунд
       const cycle = (elapsed % TRACK_DURATION) / TRACK_DURATION;
-
-      // 0..0.65 — долгий красивый восход полной Луны, 0.65..1.0 — быстрая смена на восход Солнца
-      const isMoon = cycle < 0.65;
-      const localPhase = isMoon ? (cycle / 0.65) : ((cycle - 0.65) / 0.35);
+      const isMoon = cycle < 0.68;
+      const localPhase = isMoon ? (cycle / 0.68) : ((cycle - 0.68) / 0.32);
       const elevation = Math.sin(localPhase * Math.PI);
 
       ctx.clearRect(0, 0, width, height);
 
-      // 1. Фоновая картина берега
       const bounds = drawCoverImage(bgImage);
       const horizonY = bounds ? (bounds.offsetY + bounds.drawH * 0.435) : (height * 0.435);
       const orbX = bounds ? (bounds.offsetX + bounds.drawW * 0.23) : (width * 0.23);
 
-      // 2. Световая атмосфера (ночь при Луне / теплый рассвет при Солнце)
       ctx.save();
       if (isMoon) {
-        ctx.fillStyle = `rgba(6, 15, 38, ${0.3 + elevation * 0.22})`;
+        ctx.fillStyle = `rgba(6, 15, 38, ${0.28 + elevation * 0.22})`;
         ctx.globalCompositeOperation = 'multiply';
         ctx.fillRect(0, 0, width, height);
       } else {
@@ -187,26 +353,113 @@
       }
       ctx.restore();
 
-      // 3. Восход Луны или Солнца из линии моря
+      // Обрезаем небо строго до линии горизонта (чтобы и звезды, и Луна не заходили на воду)
       ctx.save();
       ctx.beginPath();
       ctx.rect(0, 0, width, horizonY);
       ctx.clip();
 
-      const maxLift = height * 0.29;
-      const orbRadius = Math.min(width, height) * 0.042;
-      const currentX = orbX + localPhase * (width * 0.14);
-      const currentY = horizonY + orbRadius * 0.9 - elevation * maxLift;
+      // Звездное мерцание: когда Луна всходит, звезды постепенно разгораются и переливаются
+      // При восходе Солнца (isMoon === false) звезды плавно тают в лучах рассвета
+      const moonRiseFactor = isMoon
+        ? Math.min(1, localPhase * 3.2) * (1 - Math.max(0, (localPhase - 0.85) / 0.15))
+        : Math.max(0, 1 - localPhase * 3.5);
 
-      const glowRadius = orbRadius * (isMoon ? 4.4 : 5.8);
-      const glow = ctx.createRadialGradient(currentX, currentY, orbRadius * 0.2, currentX, currentY, glowRadius);
+      if (moonRiseFactor > 0.01) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'screen';
+        stars.forEach(s => {
+          // Волны мерцания с резкими пиками блеска
+          const rawWave = Math.sin(waveTime * s.speed + s.phase);
+          const sparkle = Math.pow(0.5 + 0.5 * rawWave, 1.8);
+          const alpha = moonRiseFactor * (0.15 + 0.85 * sparkle);
+          const sx = s.x * width;
+          const sy = s.y * height;
+
+          // Мягкое гало вокруг звезды
+          if (s.isBright && sparkle > 0.55) {
+            const haloR = s.r * (3.2 + sparkle * 2.5);
+            const starGlow = ctx.createRadialGradient(sx, sy, 0, sx, sy, haloR);
+            starGlow.addColorStop(0, `rgba(${s.color}, ${alpha * 0.85})`);
+            starGlow.addColorStop(1, `rgba(${s.color}, 0)`);
+            ctx.fillStyle = starGlow;
+            ctx.beginPath();
+            ctx.arc(sx, sy, haloR, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Тонкие крестообразные лучики на пике мерцания
+            const rayLen = s.r * (3.5 + sparkle * 4.5);
+            ctx.strokeStyle = `rgba(${s.color}, ${alpha * 0.75})`;
+            ctx.lineWidth = 0.8;
+            ctx.beginPath();
+            ctx.moveTo(sx - rayLen, sy);
+            ctx.lineTo(sx + rayLen, sy);
+            ctx.moveTo(sx, sy - rayLen);
+            ctx.lineTo(sx, sy + rayLen);
+            ctx.stroke();
+          }
+
+          // Ядро звезды
+          ctx.fillStyle = `rgba(${s.color}, ${alpha})`;
+          ctx.beginPath();
+          ctx.arc(sx, sy, s.r * (0.8 + sparkle * 0.35), 0, Math.PI * 2);
+          ctx.fill();
+        });
+
+        // Падающие звезды во время лунной фазы
+        if (isMoon && elevation > 0.25) {
+          nextMeteorTime -= dt;
+          if (nextMeteorTime <= 0) {
+            spawnShootingStar();
+            nextMeteorTime = 7 + Math.random() * 9;
+          }
+        }
+
+        for (let i = shootingStars.length - 1; i >= 0; i--) {
+          const m = shootingStars[i];
+          m.life += dt;
+          if (m.life >= m.maxLife) {
+            shootingStars.splice(i, 1);
+            continue;
+          }
+          const progress = m.life / m.maxLife;
+          const fade = Math.sin(progress * Math.PI);
+          const headX = (m.x + m.vx * m.life) * width;
+          const headY = (m.y + m.vy * m.life) * height;
+          const tailX = headX - m.vx * width * 0.14;
+          const tailY = headY - m.vy * height * 0.14;
+
+          const grad = ctx.createLinearGradient(headX, headY, tailX, tailY);
+          grad.addColorStop(0, `rgba(255, 255, 255, ${fade * 0.9})`);
+          grad.addColorStop(1, 'rgba(180, 215, 255, 0)');
+          ctx.strokeStyle = grad;
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.moveTo(headX, headY);
+          ctx.lineTo(tailX, tailY);
+          ctx.stroke();
+        }
+
+        ctx.restore();
+      }
+
+      // Отрисовка Луны или Солнца
+      const maxLift = height * 0.29;
+      const orbRadius = Math.min(width, height) * 0.045;
+      const currentX = orbX + localPhase * (width * 0.14);
+      const currentY = horizonY + orbRadius * 0.95 - elevation * maxLift;
+
+      const glowRadius = orbRadius * (isMoon ? 5.2 : 6.0);
+      const glow = ctx.createRadialGradient(currentX, currentY, orbRadius * 0.7, currentX, currentY, glowRadius);
       if (isMoon) {
-        glow.addColorStop(0, 'rgba(220, 235, 255, 0.78)');
-        glow.addColorStop(0.4, 'rgba(130, 170, 230, 0.25)');
-        glow.addColorStop(1, 'rgba(80, 120, 200, 0)');
+        const horizonWarmth = Math.max(0, 1 - elevation * 2.5);
+        glow.addColorStop(0, horizonWarmth > 0.2 ? 'rgba(255, 235, 200, 0.65)' : 'rgba(225, 240, 255, 0.72)');
+        glow.addColorStop(0.25, 'rgba(155, 190, 245, 0.28)');
+        glow.addColorStop(0.6, 'rgba(90, 135, 210, 0.08)');
+        glow.addColorStop(1, 'rgba(60, 100, 180, 0)');
       } else {
-        glow.addColorStop(0, 'rgba(255, 225, 145, 0.88)');
-        glow.addColorStop(0.4, 'rgba(255, 140, 60, 0.38)');
+        glow.addColorStop(0, 'rgba(255, 230, 155, 0.9)');
+        glow.addColorStop(0.35, 'rgba(255, 145, 65, 0.42)');
         glow.addColorStop(1, 'rgba(255, 100, 50, 0)');
       }
       ctx.fillStyle = glow;
@@ -214,53 +467,47 @@
       ctx.arc(currentX, currentY, glowRadius, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.fillStyle = isMoon ? '#f4f8ff' : '#fff8d6';
-      ctx.beginPath();
-      ctx.arc(currentX, currentY, orbRadius, 0, Math.PI * 2);
-      ctx.fill();
-
       if (isMoon) {
-        ctx.fillStyle = 'rgba(150, 165, 190, 0.32)';
+        const drawSize = orbRadius * 2.18;
+        ctx.drawImage(moonCanvas, currentX - drawSize / 2, currentY - drawSize / 2, drawSize, drawSize);
+
+        const horizonTint = Math.max(0, 1 - elevation * 2.8);
+        if (horizonTint > 0) {
+          ctx.fillStyle = `rgba(255, 200, 140, ${horizonTint * 0.32})`;
+          ctx.beginPath();
+          ctx.arc(currentX, currentY, orbRadius, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      } else {
+        ctx.fillStyle = '#fff9df';
         ctx.beginPath();
-        ctx.arc(currentX - orbRadius * 0.3, currentY - orbRadius * 0.15, orbRadius * 0.24, 0, Math.PI * 2);
-        ctx.arc(currentX + orbRadius * 0.25, currentY + orbRadius * 0.22, orbRadius * 0.18, 0, Math.PI * 2);
-        ctx.arc(currentX + orbRadius * 0.08, currentY - orbRadius * 0.35, orbRadius * 0.14, 0, Math.PI * 2);
+        ctx.arc(currentX, currentY, orbRadius, 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.restore();
 
-      // 4. Лунная / солнечная дорожка и движение волн
+      // Лунная / солнечная дорожка на волнах
       ctx.save();
       ctx.globalCompositeOperation = 'screen';
       const waterHeight = height - horizonY;
-      const ripples = 44;
+      const ripples = 48;
       for (let i = 0; i < ripples; i++) {
         const p = i / ripples;
-        const y = horizonY + Math.pow(p, 1.45) * waterHeight * 0.85;
-        const spread = (14 + p * 135) * (0.3 + elevation * 0.8);
-        const shift = Math.sin(waveTime + i * 0.85) * (6 + p * 18);
-        const alpha = (1 - p) * 0.44 * elevation;
+        const y = horizonY + Math.pow(p, 1.45) * waterHeight * 0.86;
+        const spread = (12 + p * 140) * (0.28 + elevation * 0.82);
+        const shift = Math.sin(waveTime + i * 0.85) * (5 + p * 19);
+        const alpha = (1 - p) * 0.46 * elevation;
 
         ctx.strokeStyle = isMoon
-          ? `rgba(195, 220, 255, ${alpha})`
-          : `rgba(255, 200, 110, ${alpha})`;
-        ctx.lineWidth = 1.2 + p * 2.5;
+          ? `rgba(205, 228, 255, ${alpha})`
+          : `rgba(255, 205, 115, ${alpha})`;
+        ctx.lineWidth = 1.1 + p * 2.6;
         ctx.beginPath();
         ctx.moveTo(currentX - spread / 2 + shift, y);
         ctx.lineTo(currentX + spread / 2 + shift, y);
         ctx.stroke();
       }
       ctx.restore();
-
-      // 5. Мерцание звезд
-      const starVisibility = isMoon ? 0.92 : (1 - elevation) * 0.6;
-      stars.forEach(s => {
-        const twinkle = 0.4 + 0.6 * Math.sin(waveTime * 1.1 + s.phase);
-        ctx.fillStyle = `rgba(255, 255, 255, ${starVisibility * twinkle})`;
-        ctx.beginPath();
-        ctx.arc(s.x * width, s.y * height, s.r, 0, Math.PI * 2);
-        ctx.fill();
-      });
 
       requestAnimationFrame(draw);
     }
